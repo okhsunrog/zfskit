@@ -9,12 +9,9 @@
 </p>
 
 zfskit drives the `zfs(8)` / `zpool(8)` command-line tools from async Rust.
-It is the ZFS layer behind
-[arctern](https://github.com/okhsunrog/arctern) (a ZFS replication daemon)
-and grew out of an Arch Linux ZFS installer — so both the replication
-surface (send/recv, holds, bookmarks, resume tokens) and the provisioning
-surface (pool create/import, dataset trees, encryption keys) are exercised
-by real consumers.
+It is used by [archinstall_zfs](https://github.com/okhsunrog/archinstall_zfs),
+[arctern](https://github.com/okhsunrog/arctern), and
+[zbm-rs](https://github.com/okhsunrog/zbm-rs).
 
 ## Design
 
