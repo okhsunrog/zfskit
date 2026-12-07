@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.1] — 2026-12-07
+
+### Fixed
+
+- `ZfsError::Busy` now matches what current OpenZFS prints. libzfs words EBUSY
+  as "pool or dataset is busy" and names the target of a snapshot destroy
+  without quotes (`cannot destroy snapshot tank/fs@snap: pool or dataset is
+  busy`), so a busy dataset, and a snapshot that an in-flight `zfs send` is
+  reading, were reported as `Other`. The older "dataset is busy" and "pool is
+  busy" forms still match. The new wording is taken from libzfs 2.4.5's
+  format strings, not from a captured run.
+
 ## [0.3.0] — 2026-10-06
 
 ### Added
