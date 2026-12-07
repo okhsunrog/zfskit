@@ -199,8 +199,9 @@ pub fn classify_stderr(stderr: &str, exit_code: Option<i32>) -> ZfsError {
     if stderr.contains(KEY_NOT_LOADED_MARKER) {
         return ZfsError::KeyNotLoaded { name: None };
     }
-    if let Some(caps) = busy_re().captures(stderr)
-        && let Some(name) = caps.get(1).or_else(|| caps.get(2))
+    if let Some(name) = busy_re()
+        .captures(stderr)
+        .and_then(|caps| caps.get(1).or_else(|| caps.get(2)))
     {
         return ZfsError::Busy {
             name: name.as_str().to_string(),
