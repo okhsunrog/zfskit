@@ -83,9 +83,12 @@ fn dataset_not_found_re() -> &'static Regex {
 }
 
 fn busy_re() -> &'static Regex {
+    // libzfs spells EBUSY "pool or dataset is busy" for dataset operations
+    // and "pool is busy" for pool ones; "dataset is busy" is the older
+    // wording. A snapshot destroy names its target without quotes.
     static R: OnceLock<Regex> = OnceLock::new();
     R.get_or_init(|| {
-        Regex::new(r"cannot [a-z ]+ '([^']+)': (?:dataset|pool) is busy")
+        Regex::new(r"cannot [a-z ]+? (?:'([^']+)'|(\S+)): (?:pool or dataset|dataset|pool) is busy")
             .expect("busy regex compiles")
     })
 }
@@ -196,9 +199,11 @@ pub fn classify_stderr(stderr: &str, exit_code: Option<i32>) -> ZfsError {
     if stderr.contains(KEY_NOT_LOADED_MARKER) {
         return ZfsError::KeyNotLoaded { name: None };
     }
-    if let Some(caps) = busy_re().captures(stderr) {
+    if let Some(caps) = busy_re().captures(stderr)
+        && let Some(name) = caps.get(1).or_else(|| caps.get(2))
+    {
         return ZfsError::Busy {
-            name: caps[1].to_string(),
+            name: name.as_str().to_string(),
         };
     }
     if stderr.contains("permission denied") {
@@ -260,6 +265,50 @@ mod tests {
     fn classifies_busy_pool() {
         let err = classify_stderr("cannot export 'tank': pool is busy\n", Some(1));
         assert!(matches!(err, ZfsError::Busy { name } if name == "tank"));
+    }
+
+    // The messages below are assembled from the format strings in libzfs
+    // 2.4.5 ("cannot destroy snapshot %s", "pool or dataset is busy"),
+    // not captured from a run.
+    #[test]
+    fn classifies_busy_current_wording() {
+        let err = classify_stderr(
+            "cannot destroy 'tank/foo': pool or dataset is busy\n",
+            Some(1),
+        );
+        assert!(matches!(err, ZfsError::Busy { name } if name == "tank/foo"));
+    }
+
+    // A snapshot an in-flight `zfs send` is reading: busy without a hold.
+    #[test]
+    fn classifies_busy_snapshot_destroy() {
+        let err = classify_stderr(
+            "cannot destroy snapshot tank/data/home@snap1: pool or dataset is busy\n",
+            Some(1),
+        );
+        let ZfsError::Busy { name } = err else {
+            panic!("expected Busy, got {err:?}");
+        };
+        assert_eq!(name, "tank/data/home@snap1");
+    }
+
+    #[test]
+    fn classifies_busy_snapshot_when_name_contains_colon() {
+        let err = classify_stderr(
+            "cannot destroy snapshot tank/data:v1@snap:old: pool or dataset is busy\n",
+            Some(1),
+        );
+        assert!(matches!(err, ZfsError::Busy { name } if name == "tank/data:v1@snap:old"));
+    }
+
+    #[test]
+    fn a_held_snapshot_is_not_reported_as_busy() {
+        let err = classify_stderr(
+            "cannot destroy snapshot tank/data@snap1: it's being held. \
+             Run 'zfs holds -r tank/data@snap1' to see holders.\n",
+            Some(1),
+        );
+        assert!(matches!(err, ZfsError::SnapshotHeld { .. }), "got {err:?}");
     }
 
     #[test]
