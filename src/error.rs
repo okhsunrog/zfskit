@@ -268,9 +268,8 @@ mod tests {
         assert!(matches!(err, ZfsError::Busy { name } if name == "tank"));
     }
 
-    // The messages below are assembled from the format strings in libzfs
-    // 2.4.5 ("cannot destroy snapshot %s", "pool or dataset is busy"),
-    // not captured from a run.
+    // libzfs has both spellings; this one is assembled from its format
+    // strings, not captured from a run.
     #[test]
     fn classifies_busy_current_wording() {
         let err = classify_stderr(
@@ -280,11 +279,12 @@ mod tests {
         assert!(matches!(err, ZfsError::Busy { name } if name == "tank/foo"));
     }
 
-    // A snapshot an in-flight `zfs send` is reading: busy without a hold.
+    // A snapshot an in-flight `zfs send` is reading: busy without a
+    // hold. Captured from OpenZFS 2.4.4.
     #[test]
     fn classifies_busy_snapshot_destroy() {
         let err = classify_stderr(
-            "cannot destroy snapshot tank/data/home@snap1: pool or dataset is busy\n",
+            "cannot destroy snapshot tank/data/home@snap1: dataset is busy\n",
             Some(1),
         );
         let ZfsError::Busy { name } = err else {

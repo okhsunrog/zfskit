@@ -47,6 +47,12 @@ vm-up:
         echo "VM already running (pid $(cat {{QEMU_PIDFILE}}))"
         exit 0
     fi
+    # A NixOS host has neither the archzfs ISO toolchain nor OVMF under
+    # /usr/share: boot the NixOS guest from vm/nixos-test-vm.nix instead.
+    if [[ -e /etc/NIXOS ]]; then
+        just _vm-up-nixos
+        exit 0
+    fi
     iso=$(ls -1t {{ISO_GLOB}} 2>/dev/null | head -n1 || true)
     if [[ -z "$iso" ]]; then
         echo "ERROR: no archzfs test ISO found matching {{ISO_GLOB}}"
@@ -67,6 +73,28 @@ vm-up:
         > {{QEMU_LOG}} 2>&1 &
     echo $! > {{QEMU_PIDFILE}}
     echo "QEMU pid $(cat {{QEMU_PIDFILE}}) — log {{QEMU_LOG}}"
+    echo "Waiting for SSH on port {{SSH_PORT}}..."
+    for i in $(seq 1 60); do
+        if sshpass -p "" ssh {{SSH_OPTS}} -p {{SSH_PORT}} root@localhost "echo ready" >/dev/null 2>&1; then
+            echo "VM ready."
+            exit 0
+        fi
+        sleep 2
+    done
+    echo "ERROR: VM did not become SSH-ready within 120s. Last log:"
+    tail -n 20 {{QEMU_LOG}}
+    exit 1
+
+# NixOS-host variant of vm-up: no ISO, no root, needs only nix + KVM.
+# The disk image is throwaway and lives in a temp dir.
+_vm-up-nixos:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    command -v sshpass >/dev/null || { echo "ERROR: sshpass not on PATH (try: nix shell nixpkgs#sshpass)"; exit 1; }
+    vm=$(nix build --impure --no-link --print-out-paths -f {{justfile_directory()}}/vm/nixos-test-vm.nix --argstr sshPort {{SSH_PORT}})
+    dir=$(mktemp -d /tmp/zfskit-vm.XXXXXX)
+    echo "Booting NixOS test VM on port {{SSH_PORT}}..."
+    (cd "$dir" && NIX_DISK_IMAGE="$dir/disk.qcow2" nohup "$vm/bin/run-zfskit-test-vm" > {{QEMU_LOG}} 2>&1 & echo $! > {{QEMU_PIDFILE}})
     echo "Waiting for SSH on port {{SSH_PORT}}..."
     for i in $(seq 1 60); do
         if sshpass -p "" ssh {{SSH_OPTS}} -p {{SSH_PORT}} root@localhost "echo ready" >/dev/null 2>&1; then
