@@ -53,34 +53,46 @@ impl Zfs {
     }
 
     /// Handle bound to a specific zpool by name.
-    pub fn pool(&self, name: impl Into<String>) -> Result<Pool, NameError> {
+    pub fn pool<T>(&self, name: T) -> Result<Pool, T::Error>
+    where
+        T: TryInto<PoolName>,
+    {
         Ok(Pool {
             runner: self.runner.clone(),
-            name: PoolName::parse(name)?,
+            name: name.try_into()?,
         })
     }
 
     /// Sugar: handle to any dataset by absolute name. Equivalent to
     /// `zfs.pool("a").unwrap().dataset("b/c")` for `zfs.dataset("a/b/c").unwrap()` — useful
     /// when you already have the full path and don't need a `Pool` handle.
-    pub fn dataset(&self, abs_name: impl Into<String>) -> Result<Dataset, NameError> {
+    pub fn dataset<T>(&self, abs_name: T) -> Result<Dataset, T::Error>
+    where
+        T: TryInto<DatasetName>,
+    {
         Ok(Dataset {
             runner: self.runner.clone(),
-            name: DatasetName::parse(abs_name)?,
+            name: abs_name.try_into()?,
         })
     }
 
-    pub fn snapshot(&self, name: impl Into<String>) -> Result<Snapshot, NameError> {
+    pub fn snapshot<T>(&self, name: T) -> Result<Snapshot, T::Error>
+    where
+        T: TryInto<SnapshotName>,
+    {
         Ok(Snapshot {
             runner: self.runner.clone(),
-            name: SnapshotName::parse(name)?,
+            name: name.try_into()?,
         })
     }
 
-    pub fn bookmark(&self, name: impl Into<String>) -> Result<Bookmark, NameError> {
+    pub fn bookmark<T>(&self, name: T) -> Result<Bookmark, T::Error>
+    where
+        T: TryInto<BookmarkName>,
+    {
         Ok(Bookmark {
             runner: self.runner.clone(),
-            name: BookmarkName::parse(name)?,
+            name: name.try_into()?,
         })
     }
 
@@ -248,8 +260,14 @@ pub struct Pool {
 }
 
 impl Pool {
-    pub fn name(&self) -> &str {
-        self.name.as_str()
+    pub fn name(&self) -> &PoolName {
+        &self.name
+    }
+
+    /// Access the advanced execution backend for operations not yet surfaced
+    /// by this handle. See [`Zfs::command_runner`].
+    pub fn command_runner(&self) -> &dyn CommandRunner {
+        &*self.runner
     }
 
     pub async fn import(&self, opts: &ImportOptions) -> Result<(), ZfsError> {
@@ -353,8 +371,14 @@ pub struct Dataset {
 }
 
 impl Dataset {
-    pub fn name(&self) -> &str {
-        self.name.as_str()
+    pub fn name(&self) -> &DatasetName {
+        &self.name
+    }
+
+    /// Access the advanced execution backend for operations not yet surfaced
+    /// by this handle. See [`Zfs::command_runner`].
+    pub fn command_runner(&self) -> &dyn CommandRunner {
+        &*self.runner
     }
 
     /// Rename this dataset and return its new handle. Consumes the old handle
@@ -540,8 +564,14 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    pub fn name(&self) -> &str {
-        self.name.as_str()
+    pub fn name(&self) -> &SnapshotName {
+        &self.name
+    }
+
+    /// Access the advanced execution backend for operations not yet surfaced
+    /// by this handle. See [`Zfs::command_runner`].
+    pub fn command_runner(&self) -> &dyn CommandRunner {
+        &*self.runner
     }
 
     /// Clone this snapshot to a validated absolute dataset name. With `-p`,
@@ -643,8 +673,14 @@ pub struct Bookmark {
 }
 
 impl Bookmark {
-    pub fn name(&self) -> &str {
-        self.name.as_str()
+    pub fn name(&self) -> &BookmarkName {
+        &self.name
+    }
+
+    /// Access the advanced execution backend for operations not yet surfaced
+    /// by this handle. See [`Zfs::command_runner`].
+    pub fn command_runner(&self) -> &dyn CommandRunner {
+        &*self.runner
     }
 
     pub async fn destroy(&self) -> Result<(), ZfsError> {
@@ -656,6 +692,26 @@ impl Bookmark {
 mod tests {
     use super::*;
     use crate::runner::{Cmd, RecordingRunner};
+
+    #[test]
+    fn handles_expose_the_runner_they_were_created_with() {
+        fn addr(runner: &dyn CommandRunner) -> *const () {
+            std::ptr::from_ref(runner).cast()
+        }
+
+        let zfs = Zfs::with_runner(RecordingRunner::new());
+        let expected = addr(zfs.command_runner());
+
+        let pool = zfs.pool("tank").unwrap();
+        let dataset = zfs.dataset("tank/data").unwrap();
+        let snapshot = zfs.snapshot("tank/data@snap").unwrap();
+        let bookmark = zfs.bookmark("tank/data#mark").unwrap();
+
+        assert_eq!(addr(pool.command_runner()), expected);
+        assert_eq!(addr(dataset.command_runner()), expected);
+        assert_eq!(addr(snapshot.command_runner()), expected);
+        assert_eq!(addr(bookmark.command_runner()), expected);
+    }
 
     fn get_property_json(ds: &str, value: &str, source_kind: &str) -> Vec<u8> {
         format!(
@@ -727,7 +783,7 @@ mod tests {
             .create_dataset("data", &CreateOptions::new().property("compression", "lz4"))
             .await
             .expect("create_dataset succeeds");
-        assert_eq!(ds.name(), "tank/data");
+        assert_eq!(ds.name().as_str(), "tank/data");
     }
 
     #[tokio::test]
@@ -746,7 +802,7 @@ mod tests {
             )
             .await
             .expect("create_dataset by abs name succeeds");
-        assert_eq!(ds.name(), "tank/data/home");
+        assert_eq!(ds.name().as_str(), "tank/data/home");
     }
 
     #[tokio::test]
@@ -763,21 +819,21 @@ mod tests {
             .create_dataset("home", &CreateOptions::new())
             .await
             .expect("nested create_dataset succeeds");
-        assert_eq!(child.name(), "tank/data/home");
+        assert_eq!(child.name().as_str(), "tank/data/home");
     }
 
     #[tokio::test]
     async fn pool_root_dataset_uses_pool_name() {
         let zfs = Zfs::with_runner(RecordingRunner::new());
         let root = zfs.pool("tank").unwrap().root_dataset();
-        assert_eq!(root.name(), "tank");
+        assert_eq!(root.name().as_str(), "tank");
     }
 
     #[tokio::test]
     async fn pool_dataset_lookup_joins_path() {
         let zfs = Zfs::with_runner(RecordingRunner::new());
         let ds = zfs.pool("tank").unwrap().dataset("data/home").unwrap();
-        assert_eq!(ds.name(), "tank/data/home");
+        assert_eq!(ds.name().as_str(), "tank/data/home");
     }
 
     #[tokio::test]
@@ -881,7 +937,7 @@ mod tests {
             .snapshot("snap1", &crate::dataset::SnapshotOptions::new())
             .await
             .expect("snapshot succeeds");
-        assert_eq!(snap.name(), "tank/data@snap1");
+        assert_eq!(snap.name().as_str(), "tank/data@snap1");
         snap.rollback(&crate::dataset::RollbackOptions::new().destroy_newer())
             .await
             .expect("rollback succeeds");

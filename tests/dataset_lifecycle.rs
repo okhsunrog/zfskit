@@ -48,7 +48,7 @@ async fn clone_parents_and_properties() {
         .clone_as("tank/a/copy", &opts)
         .await
         .unwrap();
-    assert_eq!(copy.name(), "tank/a/copy");
+    assert_eq!(copy.name().as_str(), "tank/a/copy");
 }
 
 #[tokio::test]
@@ -128,7 +128,7 @@ async fn basic_rename_returns_new_handle() {
         .rename("tank/new", &Default::default())
         .await
         .unwrap();
-    assert_eq!(renamed.name(), "tank/new");
+    assert_eq!(renamed.name().as_str(), "tank/new");
 }
 
 #[tokio::test]
@@ -219,7 +219,7 @@ async fn snapshot_rename_returns_new_handle() {
             .rename("new", &opts)
             .await
             .unwrap();
-        assert_eq!(renamed.name(), "tank/data@new");
+        assert_eq!(renamed.name().as_str(), "tank/data@new");
     }
 }
 

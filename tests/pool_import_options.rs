@@ -99,7 +99,7 @@ async fn import_by_unsigned_guid_returns_named_handle() {
         )
         .await
         .unwrap();
-    assert_eq!(pool.name(), "tank");
+    assert_eq!(pool.name().as_str(), "tank");
 }
 
 #[tokio::test]
